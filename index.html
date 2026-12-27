@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game Idea Roller</title>
+<meta name="description" content="Roll a game design challenge, write a concept and score your idea.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="dice.svg">
+<header><div class="wrap row">
+<h1><img src="dice.svg" alt="">Game Idea Roller</h1>
+<nav><button id="historyBtn" data-i="history">History</button><button id="backup" data-i="folder">Backups</button><button id="cloud" data-i="cloud">Cloud</button><button id="xpBtn" data-i="star"><span id="xp"></span></button></nav>
+</div></header>
+<main class="wrap">
+<section class="hero">
+<h2>Roll your next <em>idea.</em></h2>
+<p>Turn random ingredients into a unique game concept.</p>
+<div class="controls"><label><i data-i="bars"></i><select id="difficulty" aria-label="Difficulty for next roll"><option>Easy</option><option selected>Intermediate</option><option>Expert</option></select><i data-i="down"></i></label>
+<button id="roll" class="primary" data-i="shuffle">Roll challenge</button></div>
+</section>
+<section>
+<div class="row heading"><h2>Your challenge <small id="round"></small></h2><button id="bookmark" data-i="bookmark">Save challenge</button></div>
+<div class="cards" aria-live="polite">
+<article><h3>Random words</h3><div id="words"></div></article>
+<article><h3>Game genres</h3><div id="genres"></div></article>
+<article><h3>Quote</h3><q id="quote"></q><div id="credit"></div></article>
+<article><h3>Special twist</h3><div id="twist"></div></article>
+</div></section>
+<div class="workspace">
+<section class="panel editor">
+<div class="row"><h2 data-i="edit">Game concept</h2><button id="clear" data-i="trash">Clear</button></div>
+<label for="title">Game title</label><input id="title" placeholder="Give your game a name…">
+<label for="notes">Concept</label><textarea id="notes" placeholder="Describe the core idea, world, characters and gameplay. How do the ingredients fit together?"></textarea>
+</section>
+<section class="panel">
+<div class="row"><h2 data-i="trophy">Review score</h2><strong><span id="total">0</span> / 100</strong></div>
+<div id="ranges"></div>
+</section>
+</div>
+<div class="row save"><span id="status" role="status"></span><button id="save" class="primary" data-i="save">Save concept &amp; score</button></div>
+<section class="panel" id="library"><div class="row"><h2 data-i="history">Saved concepts</h2><button id="wipe">Clear all</button></div>
+<p id="stats"></p><div id="items"></div></section>
+<footer>Game Idea Roller · <button id="backupLink">Import or export a backup</button></footer>
+</main>
+<input hidden type="file" accept=".json,application/json" id="file">
+<dialog aria-labelledby="caption"><div class="row"><h2 id="caption"></h2><button id="close" aria-label="Close" data-i="close"></button></div><div id="body"></div></dialog>
+<div role="status" id="toast"></div>
+<script src="prompts.js"></script><script src="icons.js"></script><script src="app.js"></script>
+</html>

@@ -4,12 +4,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Game Idea Roller</title>
 <meta name="description" content="Roll a game design challenge, write a concept and score your idea.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <link rel="icon" href="dice.svg">
 <header><div class="wrap row">
 <h1><img src="dice.svg" alt="">Game Idea Roller</h1>
 <nav><button id="historyBtn" data-i="history">History</button><button id="backup" data-i="folder">Backups</button><button id="cloud" data-i="cloud">Cloud</button><button id="xpBtn" data-i="star"><span id="xp"></span></button></nav>
-</div></header>
+</div>
+<button id="syncInfo" class="wrap" aria-label="Open cloud sync details" aria-describedby="syncState syncWhen">
+<span id="syncState" role="status">Local only</span><span id="syncWhen">Last synced · Never</span>
+</button></header>
 <main class="wrap">
 <section class="hero">
 <h2>Roll your next <em>idea.</em></h2>
@@ -44,6 +47,6 @@
 <input hidden type="file" accept=".json,application/json" id="file">
 <dialog aria-labelledby="caption"><div class="row"><h2 id="caption"></h2><button id="close" aria-label="Close" data-i="close"></button></div><div id="body"></div></dialog>
 <div role="status" id="toast"></div>
-<script src="prompts.js"></script><script src="icons.js"></script><script src="app.js?v=2"></script>
+<script src="prompts.js"></script><script src="icons.js"></script><script src="app.js?v=3"></script>
 </html>
 

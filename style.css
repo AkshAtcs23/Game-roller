@@ -4,6 +4,11 @@ body{margin:0;background:var(--bg);color:#f7f6ff;font:16px/1.5 "Segoe UI",Arial,
 .wrap{width:min(1160px,92%);margin:auto}
 header{background:#14141f;border-bottom:1px solid #292936}
 header .wrap{min-height:76px}
+#syncInfo{min-height:0;justify-content:flex-end;flex-wrap:wrap;border-radius:0;border-top:1px solid #ffffff0e;padding:7px 0 9px;gap:4px 12px;font-size:13px;font-weight:500;color:#bbb9ce;font-variant-numeric:tabular-nums}
+#syncState{display:flex;align-items:center;gap:7px;color:var(--signal,#bbb9ce);font-weight:650}
+#syncState:before{content:"";height:7px;width:7px;background:currentColor;border-radius:50%}
+#syncWhen{padding-left:12px;border-left:1px solid #424153}
+@media(max-width:760px){#syncInfo{justify-content:center;font-size:12px;gap:4px 9px}#syncWhen{padding-left:9px}}
 .row,nav,h1,h2,h3,button,.controls,.controls label,i{display:flex;align-items:center;gap:10px}
 .row{justify-content:space-between}
 h1,h2,h3,p{margin:0}

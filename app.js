@@ -207,12 +207,41 @@ function track(){
  previous=next;
  if(changed&&connected){if(busy)again=true;status('Changes pending');schedule(900)}
 }
+const stampKey=key+'.lastSync';
+let stamp,details;
+try{stamp=JSON.parse(localStorage.getItem(stampKey))}catch{}
+function showTime(){
+ const visible=stamp&&owner&&stamp.owner===owner&&notice!=='Signed out'&&!/account/i.test(notice);
+ const date=visible?new Date(stamp.at):null;
+ const today=date&&date.toDateString()===new Date().toDateString();
+ const label=date?(today?'':date.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' ')+date.toLocaleTimeString():'Never';
+ $('syncWhen').textContent='Last synced · '+label;
+ if(details)details.textContent=date?'Last synced on this device · '+date.toLocaleString()+'\nSync ID · '+stamp.change+'\nCompare the sync ID on both devices when both say Synced. Their sync times can differ.':'No successful sync yet on this device for this session.';
+}
+// A short, non-security checksum of all synced revisions for visual comparison.
+function syncID(){
+ let n=2166136261;
+ for(const c of JSON.stringify([...revs].sort(([a],[b])=>a<b?-1:a>b?1:0)))n=Math.imul(n^c.charCodeAt(0),16777619);
+ const id=(n>>>0).toString(16).padStart(8,'0').toUpperCase();
+ return id.slice(0,4)+'-'+id.slice(4);
+}
 function status(s){
+ if(hosted&&!navigator.onLine&&s!=='Signed out')s='Offline';
+ if(blocked)s='Storage unavailable';
+ if(s==='Synced'){
+  stamp={owner,at:Date.now(),change:syncID()};
+  try{localStorage.setItem(stampKey,JSON.stringify(stamp))}catch{}
+ }
  notice=s;
  $('cloud').title=s;
+ const short=s.startsWith('New draft')?'Draft waiting':s.startsWith('Entry too large')?'Entry too large':/account/i.test(s)?'Check account':s.length>22?'Sync delayed':s;
+ if($('syncState').textContent!==short)$('syncState').textContent=short;
+ $('syncInfo').title=s;
+ showTime();
  const icon=$('cloud').querySelector('svg');
- icon.style.color=s==='Synced'?'#6be3d5':s&&s!=='Signed out'?'#ffce6b':'';
- if(panel)panel.textContent=s;
+ icon.style.color=s==='Synced'?'#6be3d5':s==='Signed out'||s==='Local only'?'':'#ffce6b';
+ $('syncInfo').style.setProperty('--signal',icon.style.color||'#bbb9ce');
+ if(panel&&panel.textContent!==s)panel.textContent=s;
 }
 function schedule(ms=0){
  clearTimeout(timer);
@@ -304,6 +333,7 @@ async function sync(){
  if(!connected||paused||blocked)return;
  if(busy){again=true;return}
  busy=true;
+ if(notice!=='Synced')status('Syncing…');
  try{
   if(!navigator.onLine)throw Error();
   if(!puter.auth.isSignedIn()){connected=false;status('Signed out');return}
@@ -328,11 +358,12 @@ async function sync(){
   if(again){again=false;schedule(500)}
  }
 }
-$('cloud').onclick=async()=>{
+$('syncInfo').onclick=$('cloud').onclick=async()=>{
  const b=modal('Cloud sync');
  if(!hosted){add(b,'p','Open the hosted website to sync across devices.');return}
  add(b,'p','Sign in with the same Puter account on each device. Concepts, scores, deletions and the current draft sync automatically. The latest edit to the same item wins.');
  panel=add(b,'p',notice||'Connecting…','muted');panel.setAttribute('role','status');
+ details=add(b,'p','','muted');showTime();
  const actions=add(b,'div','');
  function button(label,fn){
   add(actions,'button',label,'action',async()=>{
@@ -356,12 +387,14 @@ $('cloud').onclick=async()=>{
  }
  try{await loadSDK();controls()}catch{status('Could not load Puter. Reopen Cloud when online.')}
 };
-function resume(){if(connected)schedule();else if(!paused)connect()}
+function resume(){if(paused)return;status('Connecting…');if(connected)schedule();else connect()}
 render();started=true;
+status(hosted?'Connecting…':'Local only');
 if(hosted){
  connect();
  setInterval(()=>{if(!document.hidden&&!paused){if(connected)sync();else if(notice!=='Signed out')connect()}},15000);
  window.addEventListener('online',resume);
+ window.addEventListener('offline',()=>{if(!paused)status('Offline')});
  document.addEventListener('focusout',e=>{if(connected&&e.target.matches('#title,#notes,#ranges input,#difficulty'))schedule(600)});
  window.addEventListener('focus',()=>{if(connected)schedule(250)});
  document.addEventListener('visibilitychange',()=>{if(connected)schedule()});

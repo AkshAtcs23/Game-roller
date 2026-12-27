@@ -53,7 +53,7 @@ function persist(){
  state.xp=sum(state.history.map(x=>x.score));
  try{
   if(blocked)throw Error();
-  localStorage.setItem(key,JSON.stringify(state));
+  track();localStorage.setItem(key,JSON.stringify({...state,sync:{owner,revs:[...revs],clock}}));
   $('status').textContent=dirty()?'Draft saved on this device':'Saved on this device';
  }catch{$('status').textContent='Local save unavailable. Export a backup before leaving.'}
 }
@@ -113,7 +113,7 @@ function refresh(){
   add(details,'div',info(item)+' · '+new Date(item.savedAt).toLocaleDateString(),'muted');
   add(row,'button','View','action',()=>view(item));
   add(row,'button','Delete','',()=>{
-   if(confirm('Delete this entry and its XP? The open editor will stay as it is.')){
+   if(confirm('Delete this entry and its XP on synced devices? The open editor will stay as it is.')){
     state.history=list.filter(x=>x!==item);refresh();notify('Entry deleted.');
    }
   });
@@ -158,11 +158,11 @@ function save(draft){
 }
 $('save').onclick=()=>save(false);$('bookmark').onclick=()=>save(true);
 $('clear').onclick=()=>{if(confirm('Clear the editor and sliders? Saved entries will remain.')){state.editor=blank();render()}};
-$('wipe').onclick=()=>{if(confirm('Delete all history and reset XP? Your open editor will remain.')){state.history=[];refresh()}};
+$('wipe').onclick=()=>{if(confirm('Delete all history and reset XP on synced devices? Your open editor will remain.')){state.history=[];refresh()}};
 function backup(){return JSON.stringify({app:'Game Idea Roller',version:1,exportedAt:now(),state},null,2)}
 function restore(raw){
  const next=parse(raw);
- if(!confirm('Replace this device’s progress and editor with this backup ('+next.history.length+' saved rounds)?'))return;
+ if(!confirm('Replace progress and editor (including synced changes) with this backup ('+next.history.length+' saved rounds)?'))return;
  state=next;blocked=false;dialog.close();render();notify('Backup restored');window.scrollTo(0,0);
 }
 $('backupLink').onclick=$('backup').onclick=()=>{
@@ -179,42 +179,191 @@ $('file').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  try{restore(await f.text())}catch{alert('Invalid Game Idea Roller backup. Your progress is unchanged.')}
 };
-const cloudFile='game-idea-roller-v1.json';
-$('cloud').onclick=()=>{
- const b=modal('Cloud storage');
- add(b,'p','Save a snapshot to your Puter account or restore it on another device. Local changes stay on this device until you upload again.');
- if(location.protocol==='file:'){add(b,'p','Open the hosted website to connect. You can transfer local progress using Backups.');return}
- const msg=add(b,'p','','muted'),actions=add(b,'div','');
- msg.setAttribute('role','status');
+// Each entry has its own revision. Deleted entries leave a marker for offline clients.
+const prefix='gir_sync_2_',draftKey='editor',cloudFile='game-idea-roller-v1.json';
+const hosted=location.protocol==='https:'||location.hostname==='localhost';
+let owner='',revs=new Map(),previous=new Map(),clock=0,connected=false,busy=false,
+ timer,again=false,sdk,notice='',panel,started=false,paused=false;
+try{
+ const m=JSON.parse(localStorage.getItem(key)||'{}').sync;
+ if(m){owner=m.owner;revs=new Map(m.revs);clock=m.clock}
+}catch{}
+function records(s){
+ const {active,round,last,editor}=s;
+ return new Map([[draftKey,{active,round,last,editor}],...s.history.map(x=>['item_'+encodeURIComponent(x.id),x])]);
+}
+function revision(){
+ clock=Math.max(Date.now(),clock+1);
+ return clock+'-'+crypto.randomUUID();
+}
+function track(){
+ const rows=records(state), next=new Map([...rows].map(([k,v])=>[k,JSON.stringify(v)]));
+ let changed=false;
+ if(started){
+  for(const k of new Set([...previous.keys(),...next.keys()])){
+   if(previous.get(k)!==next.get(k)){revs.set(k,revision());changed=true}
+  }
+ }
+ previous=next;
+ if(changed&&connected){if(busy)again=true;status('Changes pending');schedule(900)}
+}
+function status(s){
+ notice=s;
+ $('cloud').title=s;
+ const icon=$('cloud').querySelector('svg');
+ icon.style.color=s==='Synced'?'#6be3d5':s&&s!=='Signed out'?'#ffce6b':'';
+ if(panel)panel.textContent=s;
+}
+function schedule(ms=0){
+ clearTimeout(timer);
+ if(connected&&!paused)timer=setTimeout(sync,ms);
+}
+function loadSDK(){
+ if(window.puter)return Promise.resolve();
+ if(!sdk)sdk=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='https://js.puter.com/v2/';
+  script.onload=()=>resolve();script.onerror=()=>{sdk=null;reject(Error('offline'))};
+  document.head.append(script);
+ });
+ return sdk;
+}
+async function connect(){
+ if(!hosted||paused)return;
+ try{
+  await loadSDK();
+  if(!puter.auth.isSignedIn()){connected=false;status('Signed out');return}
+  const u=await puter.auth.getUser(),id=u.uuid||u.username;
+  check(!!id);
+  if(owner&&owner!==id){
+   connected=false;status('Different account. Sign back in to your original Puter account to sync this device.');return;
+  }
+  owner=id;connected=true;status('Connecting…');schedule();
+ }catch{status('Cloud unavailable. Retrying when online.')}
+}
+async function legacy(){
+ try{return parse(await (await puter.fs.read(cloudFile)).text())}
+ catch(e){if(e.code!=='subject_does_not_exist')throw e}
+}
+// Read the original manual backup only before the first automatic migration.
+async function readRemote(){
+ const rows=await puter.kv.list(prefix,true);
+ check(Array.isArray(rows));
+ const remote=new Map();
+ for(const {key:k,value:v} of rows){
+  check(k.startsWith(prefix)&&typeof v.rev==='string'&&/^\d{13}-/.test(v.rev));
+  remote.set(k.slice(prefix.length),v);
+ }
+ if(!remote.has(draftKey)){
+  const old=await legacy();
+  if(old)for(const [k,value] of records(old)){
+   if(!remote.has(k))remote.set(k,{rev:(Date.parse(value.savedAt||value.active?.createdAt)||1000000000000)+'-legacy',value,migrate:true});
+  }
+ }
+ return remote;
+}
+function merge(remote){
+ const rows=records(state),versions=new Map(revs),out=[];
+ let changed=false,editorChanged=false,deferred=false;
+ for(const k of new Set([...rows.keys(),...versions.keys(),...remote.keys()])){
+  const r=remote.get(k),v=rows.get(k);
+  let rev=versions.get(k);
+  if(r)clock=Math.max(clock,Number(r.rev.split('-')[0]));
+  if(!rev&&v){
+   if(k===draftKey){
+    const fresh=state.round===1&&!state.history.length&&!dirty();
+    if(!r)rev=revision();
+    else if(!fresh&&dirty())rev=(Date.parse(state.active.createdAt)||Date.now())+'-local';
+   }else rev=(Date.parse(v.savedAt)||Date.now())+'-local';
+  }
+  if(r&&(!rev||r.rev>rev)){
+   if(k===draftKey){
+    check(r.value?.active);
+    if(document.activeElement.matches('#title,#notes,#ranges input,#difficulty')&&document.hasFocus()){
+     deferred=true;continue;
+    }
+    editorChanged=true;
+   }else check(k.startsWith('item_')&&(r.value===null||k==='item_'+encodeURIComponent(r.value.id)));
+   if(r.value===null)rows.delete(k);else rows.set(k,r.value);
+   rev=r.rev;changed=true;
+  }
+  if(!rev)continue;
+  versions.set(k,rev);
+  if(!r||r.rev<rev||r.migrate)out.push([k,{rev,value:rows.get(k)??null}]);
+ }
+ if(changed){
+  const draft=rows.get(draftKey);rows.delete(draftKey);
+  const history=[...rows.values()].sort((a,b)=>Date.parse(a.savedAt)-Date.parse(b.savedAt));
+  state=parse(JSON.stringify({...draft,last:Math.max(state.last,draft.last),history}));
+ }
+ revs=versions;
+ previous=new Map([...records(state)].map(([k,v])=>[k,JSON.stringify(v)]));
+ if(editorChanged)render();else if(changed)refresh();else persist();
+ return {out,deferred};
+}
+async function sync(){
+ if(!connected||paused||blocked)return;
+ if(busy){again=true;return}
+ busy=true;
+ try{
+  if(!navigator.onLine)throw Error();
+  if(!puter.auth.isSignedIn()){connected=false;status('Signed out');return}
+  const user=await puter.auth.getUser();
+  if((user.uuid||user.username)!==owner){connected=false;status('Account changed. Reconnect to sync.');return}
+  const remote=await readRemote();
+  if(!connected||paused)return;
+  const {out,deferred}=merge(remote);
+  if(out.length)status('Syncing…');
+  // Commit the editor last so interrupted migrations can resume.
+  for(const [k,v] of out.sort(([a],[b])=>Number(a===draftKey)-Number(b===draftKey))){
+   if(!connected||paused)return;
+   if(revs.get(k)!==v.rev){again=true;continue}
+   const saved=await puter.kv.set(prefix+k,v);
+   if(saved===false)throw Error();
+  }
+  status(again?'Changes pending':deferred?'New draft waiting until you leave the editor':'Synced');
+ }catch(e){
+  status(e?.code==='value_too_large'?'Entry too large to sync. Export a backup.':'Sync delayed. Keeping local changes and retrying.');
+ }finally{
+  busy=false;
+  if(again){again=false;schedule(500)}
+ }
+}
+$('cloud').onclick=async()=>{
+ const b=modal('Cloud sync');
+ if(!hosted){add(b,'p','Open the hosted website to sync across devices.');return}
+ add(b,'p','Sign in with the same Puter account on each device. Concepts, scores, deletions and the current draft sync automatically. The latest edit to the same item wins.');
+ panel=add(b,'p',notice||'Connecting…','muted');panel.setAttribute('role','status');
+ const actions=add(b,'div','');
  function button(label,fn){
   add(actions,'button',label,'action',async()=>{
-   actions.inert=true;msg.textContent='Working…';
-   try{await fn()}catch(e){msg.textContent=e.code==='subject_does_not_exist'?'No cloud save found.':'Could not complete this action. Check your connection, pop-up permissions and account.'}
-   finally{actions.inert=false;if(msg.textContent==='Working…')msg.textContent=''}
+   actions.inert=true;
+   try{await fn()}catch{status('Could not connect. Check your connection and pop-up permissions.')}
+   finally{actions.inert=false}
   });
  }
- function ready(){
-  if(!b.contains(actions))return;
-  actions.replaceChildren();msg.textContent='';
+ function controls(){
+  actions.replaceChildren();
   if(!puter.auth.isSignedIn()){
-   button('Sign in with Puter',async()=>{await puter.auth.signIn({attempt_temp_user_creation:false});ready()});return;
+   button('Sign in with Puter',async()=>{
+    await puter.auth.signIn({attempt_temp_user_creation:false});paused=false;await connect();controls();
+   });return;
   }
-  msg.textContent='Connected to Puter';
-  button('Save to cloud',async()=>{
-   if(!confirm('Upload all progress and replace any existing cloud save?'))return;
-   await puter.fs.write(cloudFile,backup(),{overwrite:true});msg.textContent='Cloud save complete.';
+  button('Sync now',async()=>{if(!connected)await connect();else await sync()});
+  button('Sign out',async()=>{
+   if(busy){status('Sync in progress. Try again shortly.');return}
+   paused=true;connected=false;clearTimeout(timer);await puter.auth.signOut();status('Signed out');controls();
   });
-  button('Restore from cloud',async()=>{
-   const blob=await puter.fs.read(cloudFile),raw=await blob.text();
-   if(dialog.open&&b.contains(actions))restore(raw);
-  });
-  button('Sign out',async()=>{await puter.auth.signOut();ready()});
  }
- if(window.puter)return ready();
- msg.textContent='Connecting to Puter…';
- const script=document.createElement('script');script.src='https://js.puter.com/v2/';
- script.onload=ready;script.onerror=()=>msg.textContent='Cannot connect to Puter. Check your connection and reopen Cloud.';
- document.head.append(script);
+ try{await loadSDK();controls()}catch{status('Could not load Puter. Reopen Cloud when online.')}
 };
-render();
+function resume(){if(connected)schedule();else if(!paused)connect()}
+render();started=true;
+if(hosted){
+ connect();
+ setInterval(()=>{if(!document.hidden&&!paused){if(connected)sync();else if(notice!=='Signed out')connect()}},15000);
+ window.addEventListener('online',resume);
+ document.addEventListener('focusout',e=>{if(connected&&e.target.matches('#title,#notes,#ranges input,#difficulty'))schedule(600)});
+ window.addEventListener('focus',()=>{if(connected)schedule(250)});
+ document.addEventListener('visibilitychange',()=>{if(connected)schedule()});
+}
 

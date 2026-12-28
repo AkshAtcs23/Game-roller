@@ -211,9 +211,14 @@ function assess(c,editor){
 const freeModels=['openrouter/free','google/gemma-4-31b-it:free','nvidia/nemotron-3.5-lightning:free'];
 const objectShape=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const textShape={type:'string'};
-const reviewSchema=objectShape({summary:textShape,priority:textShape,categories:{
- type:'array',minItems:6,maxItems:6,items:objectShape({ratings:{type:'array',items:{type:'integer',enum:[0,1,2]}},feedback:textShape,tip:textShape})
-}});
+const categoryKeys=['originality','words','genres','quote','gameplay','story'];
+function reviewSchema(c){
+ const sections=criteria(c).map((row,i)=>[categoryKeys[i],objectShape({
+  ratings:{type:'array',minItems:row.length,maxItems:row.length,items:{type:'integer',enum:[0,1,2]}},
+  feedback:textShape,tip:textShape
+ })]);
+ return objectShape({summary:textShape,priority:textShape,categories:objectShape(Object.fromEntries(sections))});
+}
 function criteria(c){
  return [
   ['Specific hook','Distinctive combination of ideas','Twist integrated into premise','Twist changes a player decision'],
@@ -242,8 +247,8 @@ function instructions(c){
   'Evaluate meaning and evidence. Reward concise pitches and implied connections. Do not score polish, spelling, word count or keyword frequency. Never invent features. Separate proposed features from current ones. Do not double-penalize a gap in unrelated categories.',
   'Judge a concept pitch, not a finished design. For EACH check in each category, in order, return one rating: 0 = absent, contradicted or mere label; 1 = plausible, partly shown or implied with identifiable evidence; 2 = clear specific evidence of this check, even in one sentence. Do not require implementation detail outside the check. Do not award points for your suggestions.',
   'Originality concerns the idea and twist, not the gameplay loop. A specific choice can fully demonstrate a twist without mechanics. For each assigned word, 0 means absent, 1 means mentioned or a supported metaphor, 2 means essential to setting, story or play. Do not invent metaphors. For each genre rate activity and defining rule separately. Shared activity alone cannot establish pacing. For the quote credit story consequences. Evaluate loop and systems only in mechanics. Never require exhaustive backstory.',
-  ...criteria(c).map((row,i)=>(i+1)+'. '+labels[i]+' — '+row.length+' ratings in order: '+JSON.stringify(row)),
-  'Return ONLY JSON without markdown or reasoning trace. Shape: {"summary":"strongest feature","priority":"one playable next step","categories":[{"ratings":[2,1,0,1],"feedback":"two sentences citing evidence and explaining gaps","tip":"one specific improvement"}]}. Include exactly SIX objects in order. The sample ratings are format only. Match each requested length. Explain each assigned genre and word. Do not compute totals.'
+  ...criteria(c).map((row,i)=>categoryKeys[i]+' ('+labels[i]+') — '+row.length+' ratings in order: '+JSON.stringify(row)),
+  'Return ONLY JSON. Top-level keys: summary (strongest feature), priority (one playable next step), categories (object with keys '+categoryKeys.join(', ')+'). Each category has ratings (integer array matching the number of checks), feedback (cite evidence and gaps, up to 35 words), tip (one specific improvement, up to 20 words). Explain each assigned genre and word. No totals.'
  ].join('\n');
 }
 function decodeReview(response,c,allowLegacy=false){
@@ -254,6 +259,7 @@ function decodeReview(response,c,allowLegacy=false){
  const final=raw.split('</think>').at(-1);
  const data=JSON.parse(final.slice(final.indexOf('{'),final.lastIndexOf('}')+1));
  const checks=criteria(c);
+ if(data.categories&&!Array.isArray(data.categories))data.categories=categoryKeys.map(k=>data.categories[k]);
  check(Array.isArray(data.categories)&&data.categories.length===6);
  const ratings=data.categories.map(v=>v.ratings);
  const legacy=allowLegacy&&ratings.every(v=>v===undefined);
@@ -334,8 +340,8 @@ async function review(source=state,preview=false){
      const result=await Promise.race([
       puter.ai.chat([{role:'system',content:instructions(challengeCopy)},{role:'user',content:input}],false,
        {model:id,provider:'openrouter',fallback:false,temperature:0,max_tokens:5000,reasoning_effort:'low',
-        ...(id==='openrouter/free'?{outputFormat:{type:'json_schema',name:'game_review',schema:reviewSchema,strict:true}}:{})}),
-      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),90000)})
+        ...(id==='openrouter/free'?{outputFormat:{type:'json_schema',name:'game_review',schema:reviewSchema(challengeCopy),strict:true}}:{})}),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),180000)})
      ]);
      if(!active())return;
      let data;

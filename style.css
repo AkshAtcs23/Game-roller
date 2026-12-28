@@ -70,6 +70,8 @@ q{font-style:italic}
 dialog .primary{width:100%;height:auto;min-height:46px;padding:10px}
 .verdict{padding:14px;background:#2e2746;border-radius:10px}
 .rubric p.tip{color:#97e4d8}
+dialog summary{cursor:pointer;color:#cbb7ff;font-weight:600;font-size:14px;padding:14px 0}
+dialog details textarea{min-height:88px;font-size:14px}
 dialog:has(.rubric){width:min(590px,94%);scroll-padding:12px}
 .rubric{padding:12px 0;border-top:1px solid #414054}
 .rubric b{font-size:15px}

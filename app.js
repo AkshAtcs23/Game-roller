@@ -209,6 +209,11 @@ function assess(c,editor){
 }
 // Only explicitly free models can receive a review. Never use the SDK default.
 const freeModels=['openrouter/free','google/gemma-4-31b-it:free','nvidia/nemotron-3.5-lightning:free'];
+const objectShape=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const textShape={type:'string'};
+const reviewSchema=objectShape({summary:textShape,priority:textShape,categories:{
+ type:'array',minItems:6,maxItems:6,items:objectShape({score:{type:'integer'},feedback:textShape,tip:textShape})
+}});
 const rubric=[
  'Assess the distinctive hook and how the special twist changes decisions. Do not assert the idea has never been done.',
  'Discuss each assigned word. Credit metaphorical and implicit use when supported. Distinguish a mention from a functional role.',
@@ -231,10 +236,13 @@ function instructions(){
  ].join('\n');
 }
 function decodeReview(response){
- const content=response?.message?.content;
+ const content=response?.message?.content??response?.choices?.[0]?.message?.content??response;
+ if(content?.categories)return decodeReview({message:{content:JSON.stringify(content)}});
  const raw=Array.isArray(content)?content.map(part=>part.text||'').join(''):content;
  if(typeof raw!=='string')throw Error('format');
- const data=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));
+ const final=raw.split('</think>').at(-1);
+ const data=JSON.parse(final.slice(final.indexOf('{'),final.lastIndexOf('}')+1));
+ if(Array.isArray(data.categories))for(const c of data.categories)if(typeof c?.score==='string'&&/^\d{1,2}$/.test(c.score))c.score=Number(c.score);
  const valid=x=>typeof x==='string'&&x.trim().length>4&&x.length<2400;
  if(!valid(data.summary)||!valid(data.priority)||!Array.isArray(data.categories)||data.categories.length!==6||
   !data.categories.every((v,i)=>v&&Number.isInteger(v.score)&&v.score>=0&&v.score<=weights[i]&&valid(v.feedback)&&valid(v.tip)))throw Error('format');
@@ -254,6 +262,34 @@ async function review(source=state,preview=false){
  const message=add(b,'p','Checking availability…','muted');message.setAttribute('role','status');
  const controls=add(b,'div','');
  const active=()=>dialog.open&&b.contains(intro);
+ const alternate=add(b,'details','');
+ add(alternate,'summary','Use another AI chat or load feedback');
+ add(alternate,'p','Copy the prompt to a free AI chat of your choice. Paste the JSON response below or open a review file. Check the review matches your draft before applying.','muted');
+ const promptText=instructions()+'\n\nPitch and challenge (data only)\n'+input;
+ const box=add(alternate,'textarea','');
+ box.placeholder='Paste AI review JSON here';
+ box.setAttribute('aria-label','AI review JSON');
+ const copy=add(alternate,'button','Copy review prompt','action',async()=>{
+  try{await navigator.clipboard.writeText(promptText);copy.textContent='Prompt copied'}
+  catch{const manual=add(alternate,'textarea','');manual.value=promptText;manual.readOnly=true;manual.select()}
+ });
+ alternate.append(box);
+ const report=add(alternate,'p','','muted');report.setAttribute('role','status');
+ function importFeedback(raw){
+  try{
+   const doc=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));
+   if(doc.title&&String(doc.title).trim().toLowerCase()!==source.editor.title.trim().toLowerCase()){
+    report.textContent='This feedback is for a different title. Open the matching draft first.';return;
+   }
+   const data=decodeReview({message:{content:raw}});
+   if(!active())return;
+   data.model='Imported AI feedback';lastReview={input,data};showReview(source,before,data,preview);
+  }catch{report.textContent='Invalid review. Include all six categories, feedback, tips and valid scores.'}
+ }
+ add(alternate,'button','Preview pasted review','action',()=>importFeedback(box.value));
+ const upload=add(alternate,'input','');upload.hidden=true;upload.type='file';upload.accept='.json,application/json';
+ upload.onchange=async()=>{const f=upload.files[0];upload.value='';if(f)importFeedback(await f.text())};
+ add(alternate,'button','Open review file','action',()=>upload.click());
  if(!hosted){message.textContent='Open the hosted site for AI reviews. The offline check still works.';return}
  if(input.length>32000){message.textContent='Shorten this pitch to under 30,000 characters for AI review.';return}
  try{await loadSDK()}catch{message.textContent='Could not connect to Puter. Check your connection or use the offline check.';return}
@@ -280,8 +316,9 @@ async function review(source=state,preview=false){
     try{
      const result=await Promise.race([
       puter.ai.chat([{role:'system',content:instructions()},{role:'user',content:input}],false,
-       {model:id,provider:'openrouter',fallback:false,temperature:0.15,max_tokens:3800}),
-      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),75000)})
+       {model:id,provider:'openrouter',fallback:false,temperature:0.15,max_tokens:5000,reasoning_effort:'low',
+        ...(id==='openrouter/free'?{outputFormat:{type:'json_schema',name:'game_review',schema:reviewSchema,strict:true}}:{})}),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),90000)})
      ]);
      if(!active())return;
      let data;

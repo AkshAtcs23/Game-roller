@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Game Idea Roller</title>
 <meta name="description" content="Roll a game design challenge, write a concept and score your idea.">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <link rel="icon" href="dice.svg">
 <header><div class="wrap row">
 <h1><img src="dice.svg" alt="">Game Idea Roller</h1>
@@ -33,8 +33,9 @@
 <div class="row"><h2 data-i="edit">Game concept</h2><button id="clear" data-i="trash">Clear</button></div>
 <label for="title">Game title</label><input id="title" placeholder="Give your game a name…">
 <label for="notes">Concept</label><textarea id="notes" placeholder="Describe the core idea, world, characters and gameplay. How do the ingredients fit together?"></textarea>
-<button id="review" class="primary" data-i="trophy">Check score &amp; review</button>
-<p class="muted" id="reviewHint">Get a suggested score out of 100 or set the sliders yourself.</p>
+<button id="review" class="primary" data-i="trophy">Get AI score &amp; review</button>
+<p class="muted" id="reviewHint">Free with Puter · You can adjust the score before saving.</p>
+<button id="quick">Offline keyword check</button>
 </section>
 <section class="panel">
 <div class="row"><h2 data-i="trophy">Review score</h2><strong><span id="total">0</span> / 100</strong></div>
@@ -47,8 +48,9 @@
 <footer>Game Idea Roller · <button id="backupLink">Import or export a backup</button></footer>
 </main>
 <input hidden type="file" accept=".json,application/json" id="file">
+<input hidden type="file" accept=".json,application/json" id="reviewFile">
 <dialog aria-labelledby="caption"><div class="row"><h2 id="caption"></h2><button id="close" aria-label="Close" data-i="close"></button></div><div id="body"></div></dialog>
 <div role="status" id="toast"></div>
-<script src="prompts.js"></script><script src="icons.js"></script><script src="app.js?v=4"></script>
+<script src="prompts.js"></script><script src="icons.js"></script><script src="app.js?v=5"></script>
 </html>
 

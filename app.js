@@ -208,7 +208,7 @@ function assess(c,editor){
  return {scores,notes};
 }
 // Only explicitly free models can receive a review. Never use the SDK default.
-const freeModels=['google/gemma-4-31b-it:free','google/gemma-4-26b-a4b-it:free','z-ai/glm-5.3:free'];
+const freeModels=['openrouter/free','google/gemma-4-31b-it:free','nvidia/nemotron-3.5-lightning:free'];
 const rubric=[
  'Assess the distinctive hook and how the special twist changes decisions. Do not assert the idea has never been done.',
  'Discuss each assigned word. Credit metaphorical and implicit use when supported. Distinguish a mention from a functional role.',
@@ -271,16 +271,16 @@ async function review(source=state,preview=false){
   const run=add(controls,'button','Start free AI review','primary',async()=>{
    if(!preview&&before!==JSON.stringify([state.active,state.editor])){message.textContent='Your draft changed. Reopen the review.';return}
    run.disabled=true;
-   let invalid=false;
+   let invalid=false,reason='';
    for(const id of freeModels){
     if(!active())return;
-    if(!id.endsWith(':free')||!puter.auth.isSignedIn())break;
-    message.textContent='Reviewing all six categories with '+id.split('/')[1].split(':')[0]+'…';
+    if(!(id==='openrouter/free'||id.endsWith(':free'))||!puter.auth.isSignedIn())break;
+    message.textContent='Reviewing all six categories · '+(id==='openrouter/free'?'OpenRouter Free':id.split('/')[1].split(':')[0])+'…';
     let timeout;
     try{
      const result=await Promise.race([
       puter.ai.chat([{role:'system',content:instructions()},{role:'user',content:input}],false,
-       {model:'openrouter:'+id,fallback:false,temperature:0.15,max_tokens:2600}),
+       {model:id,provider:'openrouter',fallback:false,temperature:0.15,max_tokens:3800}),
       new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),75000)})
      ]);
      if(!active())return;
@@ -289,11 +289,18 @@ async function review(source=state,preview=false){
      data.model=id;lastReview={input,data};
      showReview(source,before,data,preview);return;
     }catch(err){
-     if(/cancel|denied|permission|auth|timeout/i.test(String(err?.code)+' '+String(err?.message)))break;
+     const error=err?.error||err;
+     const msg=String(error?.message||error);
+     const code=String(error?.code||err?.status||'');
+     reason=/quota|capacity|rate.limit|429|overload/i.test(code+msg)?'The free provider is busy or rate limited.':
+      /sign.in|auth|permission|denied|cancel/i.test(code+msg)?'Check your Puter sign-in and permissions.':
+      /timeout/i.test(msg)?'The provider took too long to respond.':
+      'Provider error'+(/^[a-zA-Z0-9_-]{1,48}$/.test(code)?' ('+code+')':'')+'.';
+     if(/cancel|denied|permission|auth|timeout/i.test(code+msg))break;
     }finally{clearTimeout(timeout)}
    }
    if(active()){
-    message.textContent=invalid?'The AI returned an incomplete review. No score was applied. Try again.':'Free AI unavailable. Check sign-in or retry later. Your score is unchanged.';
+    message.textContent=invalid?'The AI returned an incomplete review. No score was applied. Try again.':reason+' Try again later. Your score is unchanged.';
     run.disabled=false;
    }
   });

@@ -64,6 +64,14 @@ q{font-style:italic}
 #clear,#wipe{padding:4px}
 #clear svg{width:16px}
 .editor{display:flex;flex-direction:column}
+#review{margin:16px 0 10px;min-height:48px;padding:0 10px}
+#reviewHint{text-align:center;font-size:13px}
+dialog:has(.rubric){width:min(590px,94%);scroll-padding:12px}
+.rubric{padding:12px 0;border-top:1px solid #414054}
+.rubric b{font-size:15px}
+.rubric span{white-space:nowrap;color:#c8aeff;font-weight:700}
+.rubric p{font-size:14px;margin:5px 0 0}
+#applyReview{width:100%;margin:10px 0}
 .editor label{margin:20px 0 8px;font-size:14px;font-weight:600}
 input:not([type=range]),textarea{background:#10101a;border:1px solid #353542;border-radius:9px;width:100%;padding:12px 15px}
 textarea{flex:1;resize:vertical;min-height:170px}

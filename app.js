@@ -156,7 +156,89 @@ function save(draft){
  if(!draft){state.editor=work(item);$('title').value=item.title;$('notes').value=item.concept}
  refresh();notify(draft?'Challenge added to history':'Concept saved · '+item.score+'/100');
 }
-$('save').onclick=()=>save(false);$('bookmark').onclick=()=>save(true);
+// Local writing cues give an editable estimate, independent of cloud sign-in.
+function assess(c,editor){
+ const words=s=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+ const body=words(editor.concept),tokens=new Set([...body,...words(editor.title)]);
+ const stem=w=>w.replace(/ies$/,'y').replace(/s$/,'');
+ const roots=new Set([...tokens].map(stem));
+ const has=w=>roots.has(stem(w));
+ const matches=s=>words(s).filter(has);
+ const list=[...tokens];
+ const clues=s=>s.split(' ').filter(p=>p&&list.some(t=>t.startsWith(p)));
+ const hit=s=>Number(clues(s).length>0);
+ const detail=Math.min(1,new Set(body).size/40);
+ const missing=c.words.filter(w=>!has(w.toLowerCase()));
+ const found=c.words.filter(w=>!missing.includes(w));
+ const cues=['surviv horror fear monster','real-time command army resource troop defend','beat music rhythm','match tile gem','quest adventur travel','mind paranoia sanity','sneak hide detect','run permadeath procedur','jump platform','build construct city village','clue suspect investigat','level combat skill','simulat model','backtrack unlock ability','turn tactic squad','story dialogue choice','tower wave defend','space planet alien','coop team together','daily relationship routine village food family','explor discover travel','manag resourc budget','physic gravity momentum','turn grid round'];
+ const genre=c.genres.map(g=>{
+  const hints=clues(cues[genrePool.indexOf(g)]||'');
+  const named=words(g).every(has);
+  return {g,points:named?Math.min(1,0.6+hints.length*.2):Math.min(.9,hints.length*.35),hints};
+ });
+ const action=clues('repair recover reconnect collect build craft explore fight solve manag protect avoid trade gather unlock develop discover defend harvest attack jump run search rescue balance survive escape restore');
+ const choice=hit('choose choice decid either sacrifice cost risk instead balance tradeoff whether');
+ const rule=hit('each every whenever unless until timer second minute turn cooldown');
+ const effect=hit('consequence lose lost result unlock affect change fail suffer cost reward gains');
+ const role=hit('hero protagonist engineer character play villager child survivor courier you');
+ const world=hit('world village forest island planet city kingdom town space realm set dungeon');
+ const goal=hit('goal mission must need quest objective save repair prevent escape');
+ const stakes=hit('forget danger destroy threat die sacrifice risk lose lost save protect');
+ const twistWords=matches(c.twist).filter(w=>w.length>=5&&!['player','world','their','between','character','through'].includes(w));
+ const dilemma=/personal progress/i.test(c.twist)&&choice&&hit('personal dream ambition success')&&hit('world village people communit');
+ const twist=dilemma||twistWords.length>=2;
+ const themes=matches(c.quote.q).filter(w=>w.length>=4&&!['what','that','when','with','have','than','does','without','thing','everything','another','only','world','your'].includes(w));
+ const quoteLink=themes.length||hit('quote theme symbol metaphor');
+ const scores=[
+  Math.round(6*detail+4*choice+5*Number(twist)+3*Number(action.length>=2)+2*rule),
+  Math.round(15*found.length/c.words.length),
+  Math.round(20*sum(genre.map(x=>x.points))/genre.length),
+  Math.round((quoteLink?7:0)+Math.min(2,themes.length)*2+2*choice+2*effect),
+  Math.min(8,action.length*2)+3*goal+3*choice+3*rule+3*effect,
+  2*role+2*world+2*goal+2*stakes+Math.round(2*detail)
+ ];
+ const notes=[
+  twist?'I found cues for the special twist. What unusual rule makes it playable?':'Show how this twist changes a decision. '+c.twist,
+  (found.length?'Found '+found.join(', ')+'. ':'')+(missing.length?'Give '+missing.join(', ')+' a role in the game.':'All prompt words appear. Make each one affect play.'),
+  genre.map(x=>x.g+' — '+(x.points?Math.round(x.points*100)+'% match':'describe a mechanic')).join(' · ')+'. '+(genre.some(x=>x.g==='Real-Time Strategy'&&x.points<.8)?'What must players manage while time keeps moving?':'Show how the genres interact in one turn or scene.'),
+  (themes.length?'Shared words include '+[...new Set(themes)].join(', ')+'. ':'')+'Show how a player’s choice illustrates “'+c.quote.q+'”',
+  (action.length?action.length+' action cues found. ':'')+(rule?'Describe what changes after a win or failure.':'Explain what players do each turn, what it costs and what happens next.'),
+  [role?'':'Name the player’s role.',world?'':'Establish a setting.',goal?'':'State a goal.',stakes?'':'Explain what is at risk.'].filter(Boolean).join(' ')||'Role, setting, goal and stakes are present. Show how the ending changes the world.'
+ ];
+ return {scores,notes};
+}
+function review(){
+ const e=state.editor;
+ if(!e.concept.trim()){$('notes').focus();return notify('Write your concept before checking its score.')}
+ const before=JSON.stringify([state.active,e]);
+ const {scores,notes}=assess(state.active,e);
+ const b=modal('Suggested score · '+sum(scores)+'/100');
+ add(b,'p','This estimate uses English keywords and writing cues. It can miss implied ideas and cannot judge originality. Adjust any slider before saving.','muted');
+ labels.forEach((label,i)=>{
+  const section=add(b,'div','','rubric'),row=add(section,'div','','row');
+  add(row,'b',label);add(row,'span',scores[i]+' / '+weights[i]);add(section,'p',notes[i]);
+ });
+ add(b,'button','Use score & adjust','primary',()=>apply(false)).id='applyReview';
+ add(b,'button','Save with suggested score','action',()=>apply(true));
+ dialog.scrollTop=0;
+ function apply(commit){
+  dialog.close();
+  if(before!==JSON.stringify([state.active,state.editor]))return notify('Draft changed. Check the score again.');
+  state.editor.scores=scores;score();persist();
+  if(commit)save(false);
+  else{$('ranges').scrollIntoView({block:'center'});notify('Score applied. Save to update XP.')}
+ }
+}
+$('review').onclick=review;
+$('save').onclick=()=>{
+ if(state.editor.concept.trim()&&!sum(state.editor.scores)){
+  const b=modal('Score is still 0/100');
+  add(b,'p','Check your concept for a suggested score, or save it unscored for now.');
+  add(b,'button','Check score & review','action',()=>{dialog.close();review()});
+  add(b,'button','Save with 0 XP','action',()=>{dialog.close();save(false)});
+ }else save(false);
+};
+$('bookmark').onclick=()=>save(true);
 $('clear').onclick=()=>{if(confirm('Clear the editor and sliders? Saved entries will remain.')){state.editor=blank();render()}};
 $('wipe').onclick=()=>{if(confirm('Delete all history and reset XP on synced devices? Your open editor will remain.')){state.history=[];refresh()}};
 function backup(){return JSON.stringify({app:'Game Idea Roller',version:1,exportedAt:now(),state},null,2)}
